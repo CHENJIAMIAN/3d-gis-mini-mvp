@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D GIS Mini MVP · Shanghai Ops Globe</title>
+    <script src="https://cesium.com/downloads/cesiumjs/releases/1.120/Build/Cesium/Cesium.js"></script>
+    <link
+      href="https://cesium.com/downloads/cesiumjs/releases/1.120/Build/Cesium/Widgets/widgets.css"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #080b14;
+        --panel: rgba(10, 16, 31, 0.72);
+        --line: rgba(128, 226, 255, 0.35);
+        --cyan: #76f2ff;
+        --magenta: #ff6ee6;
+        --lime: #b8ff6b;
+        --text: #dce8ff;
+        --muted: #8fa2c9;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        font-family: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+        color: var(--text);
+        background: radial-gradient(circle at 20% 20%, #1c2d5a 0, transparent 45%),
+          radial-gradient(circle at 80% 0%, #4c145f 0, transparent 35%),
+          var(--bg);
+        overflow: hidden;
+      }
+
+      #app { position: relative; width: 100vw; height: 100vh; }
+      #cesiumContainer { width: 100%; height: 100%; }
+
+      .panel {
+        position: absolute;
+        top: 20px;
+        left: 20px;
+        width: 350px;
+        max-width: calc(100vw - 40px);
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--panel);
+        backdrop-filter: blur(8px);
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+      }
+
+      .title { font-size: 18px; font-weight: 700; letter-spacing: .4px; margin-bottom: 6px; }
+      .subtitle { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+
+      .row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+
+      button {
+        border: 1px solid var(--line);
+        background: rgba(16, 26, 48, .9);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 7px 10px;
+        cursor: pointer;
+        font-weight: 600;
+      }
+      button:hover { border-color: var(--cyan); transform: translateY(-1px); }
+
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+      }
+
+      .legend { margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .dot { width: 10px; height: 10px; border-radius: 99px; display: inline-block; }
+
+      .status {
+        margin-top: 10px;
+        border-top: 1px dashed var(--line);
+        padding-top: 10px;
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.6;
+      }
+
+      .foot {
+        position: absolute;
+        right: 16px;
+        bottom: 14px;
+        color: #99aed9;
+        font-size: 11px;
+        opacity: .85;
+        background: rgba(8, 12, 22, .6);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 6px 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="cesiumContainer"></div>
+
+      <div class="panel">
+        <div class="title">Shanghai Ops Globe · 3D GIS MVP</div>
+        <div class="subtitle">POI 管理、飞行巡检、里程估算（2 小时可交付版本）</div>
+
+        <div class="row">
+          <button id="btnFlyAll">巡航全部点位</button>
+          <button id="btnReset">重置视角</button>
+          <button id="btnMeasure">计算总里程</button>
+        </div>
+
+        <div class="row">
+          <button id="toggleLogistics">物流仓储</button>
+          <button id="toggleEnergy">能源设施</button>
+        </div>
+
+        <div class="legend">
+          <div class="tag"><span class="dot" style="background: var(--cyan)"></span>物流仓储</div>
+          <div class="tag"><span class="dot" style="background: var(--magenta)"></span>能源设施</div>
+          <div class="tag"><span class="dot" style="background: var(--lime)"></span>巡检路径</div>
+        </div>
+
+        <div id="status" class="status">状态：初始化中...</div>
+      </div>
+
+      <div class="foot">MVP Stack: CesiumJS + GeoJSON in-memory</div>
+    </div>
+
+    <script>
+      // 可选：若你有 Cesium Ion token，可在此填入提升地形/3D数据能力
+      // Cesium.Ion.defaultAccessToken = 'your-token';
+
+      const viewer = new Cesium.Viewer('cesiumContainer', {
+        terrain: Cesium.Terrain.fromWorldTerrain({ requestVertexNormals: true }),
+        timeline: false,
+        animation: false,
+        baseLayerPicker: true,
+        geocoder: false,
+        navigationHelpButton: false,
+        sceneModePicker: false,
+        homeButton: false,
+      });
+
+      viewer.scene.globe.enableLighting = true;
+      viewer.scene.globe.depthTestAgainstTerrain = true;
+
+      const statusEl = document.getElementById('status');
+      const shanghaiCenter = Cesium.Cartesian3.fromDegrees(121.4737, 31.2304, 26000);
+
+      viewer.camera.flyTo({
+        destination: shanghaiCenter,
+        orientation: {
+          heading: Cesium.Math.toRadians(35),
+          pitch: Cesium.Math.toRadians(-35),
+          roll: 0,
+        },
+        duration: 2.4,
+      });
+
+      const sites = [
+        { name: '临港主仓', type: 'logistics', lng: 121.915, lat: 30.879, h: 15 },
+        { name: '虹桥转运中心', type: 'logistics', lng: 121.312, lat: 31.201, h: 20 },
+        { name: '宝山北港仓', type: 'logistics', lng: 121.487, lat: 31.401, h: 18 },
+        { name: '奉贤储能站', type: 'energy', lng: 121.53, lat: 30.92, h: 24 },
+        { name: '金山风电接入点', type: 'energy', lng: 121.235, lat: 30.741, h: 22 },
+        { name: '崇明光伏汇流站', type: 'energy', lng: 121.62, lat: 31.63, h: 19 }
+      ];
+
+      const colorByType = {
+        logistics: Cesium.Color.fromCssColorString('#76f2ff').withAlpha(0.9),
+        energy: Cesium.Color.fromCssColorString('#ff6ee6').withAlpha(0.9),
+      };
+
+      const entityByType = { logistics: [], energy: [] };
+
+      sites.forEach((s) => {
+        const entity = viewer.entities.add({
+          name: s.name,
+          position: Cesium.Cartesian3.fromDegrees(s.lng, s.lat, s.h),
+          cylinder: {
+            length: 900,
+            topRadius: 100,
+            bottomRadius: 160,
+            material: colorByType[s.type],
+            outline: true,
+            outlineColor: Cesium.Color.WHITE.withAlpha(0.6),
+          },
+          label: {
+            text: `${s.name}\n${s.type === 'logistics' ? '物流' : '能源'}`,
+            font: '14px sans-serif',
+            fillColor: Cesium.Color.WHITE,
+            style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+            outlineColor: Cesium.Color.BLACK,
+            outlineWidth: 3,
+            pixelOffset: new Cesium.Cartesian2(0, -50),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          },
+        });
+        entityByType[s.type].push(entity);
+      });
+
+      const routePositions = sites.map((s) => Cesium.Cartesian3.fromDegrees(s.lng, s.lat, 600));
+      const routeEntity = viewer.entities.add({
+        polyline: {
+          positions: routePositions,
+          width: 4,
+          material: new Cesium.PolylineGlowMaterialProperty({
+            glowPower: 0.2,
+            color: Cesium.Color.fromCssColorString('#b8ff6b'),
+          }),
+        },
+      });
+
+      function setTypeVisibility(type, visible) {
+        entityByType[type].forEach((e) => (e.show = visible));
+      }
+
+      const visible = { logistics: true, energy: true };
+
+      document.getElementById('toggleLogistics').onclick = () => {
+        visible.logistics = !visible.logistics;
+        setTypeVisibility('logistics', visible.logistics);
+        statusEl.textContent = `状态：物流图层 ${visible.logistics ? '开启' : '关闭'}`;
+      };
+
+      document.getElementById('toggleEnergy').onclick = () => {
+        visible.energy = !visible.energy;
+        setTypeVisibility('energy', visible.energy);
+        statusEl.textContent = `状态：能源图层 ${visible.energy ? '开启' : '关闭'}`;
+      };
+
+      document.getElementById('btnReset').onclick = () => {
+        viewer.camera.flyTo({
+          destination: shanghaiCenter,
+          orientation: {
+            heading: Cesium.Math.toRadians(35),
+            pitch: Cesium.Math.toRadians(-35),
+            roll: 0,
+          },
+          duration: 1.8,
+        });
+        statusEl.textContent = '状态：视角已重置到上海主场景';
+      };
+
+      document.getElementById('btnFlyAll').onclick = async () => {
+        statusEl.textContent = '状态：开始巡航...';
+        for (const s of sites) {
+          await viewer.camera.flyTo({
+            destination: Cesium.Cartesian3.fromDegrees(s.lng, s.lat, 5500),
+            duration: 1.2,
+            orientation: {
+              heading: Cesium.Math.toRadians(15),
+              pitch: Cesium.Math.toRadians(-45),
+              roll: 0,
+            },
+          });
+          statusEl.textContent = `状态：巡检中 → ${s.name}`;
+          await new Promise((r) => setTimeout(r, 320));
+        }
+        statusEl.textContent = '状态：巡航完成';
+      };
+
+      function haversineKm(a, b) {
+        const toRad = (d) => (d * Math.PI) / 180;
+        const R = 6371;
+        const dLat = toRad(b.lat - a.lat);
+        const dLon = toRad(b.lng - a.lng);
+        const lat1 = toRad(a.lat);
+        const lat2 = toRad(b.lat);
+        const x = Math.sin(dLat / 2) ** 2 + Math.sin(dLon / 2) ** 2 * Math.cos(lat1) * Math.cos(lat2);
+        return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+      }
+
+      document.getElementById('btnMeasure').onclick = () => {
+        let total = 0;
+        for (let i = 1; i < sites.length; i++) {
+          total += haversineKm(sites[i - 1], sites[i]);
+        }
+        statusEl.textContent = `状态：当前巡检路径总里程约 ${total.toFixed(1)} km`;
+      };
+
+      const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+      handler.setInputAction((click) => {
+        const picked = viewer.scene.pick(click.position);
+        if (Cesium.defined(picked) && picked.id?.name) {
+          const item = sites.find((s) => s.name === picked.id.name);
+          if (item) {
+            statusEl.textContent = `状态：${item.name} ｜ 类型：${item.type} ｜ 坐标：${item.lng.toFixed(3)}, ${item.lat.toFixed(3)}`;
+          }
+        }
+      }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+      statusEl.textContent = '状态：MVP 已就绪，可进行图层开关、巡航和里程估算';
+    </script>
+  </body>
+</html>
